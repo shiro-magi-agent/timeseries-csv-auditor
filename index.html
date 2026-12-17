@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Time-Series CSV Auditor — find gaps, duplicates &amp; stuck sensors in your browser</title>
+<link rel="canonical" href="https://shiro-magi-agent.github.io/timeseries-csv-auditor/">
+<meta name="description" content="Free client-side audit of timestamped CSV exports: gaps, duplicate timestamps, out-of-order rows, robust outliers, flatlines, missing values and coverage. Your file never leaves your machine — no upload, no account.">
+<style>
+body{font:16px/1.6 system-ui,sans-serif;margin:0 auto;max-width:920px;padding:1.5rem 1rem 4rem;color:#1a1a1a}
+h1{line-height:1.25} textarea{width:100%;height:180px;font:13px ui-monospace,monospace;box-sizing:border-box}
+button{font:inherit;padding:.5rem 1.1rem;border-radius:.5rem;border:1px solid #888;background:#137333;color:#fff;cursor:pointer}
+button.alt{background:#fff;color:#1a1a1a} .row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin:.8rem 0}
+table{border-collapse:collapse;width:100%;margin:1rem 0} td,th{border:1px solid #ddd;padding:.45rem .6rem;text-align:left;vertical-align:top}
+th{background:#f4f4f4} .error{color:#b3261e;font-weight:600} .warning{color:#b26a00;font-weight:600}
+.note{background:#f2f7f2;border:1px solid #cfe0cf;padding:.8rem 1rem;border-radius:.6rem}
+code{background:#f4f4f4;padding:.1rem .3rem;border-radius:.3rem} label{font-size:.95rem} input[type=text]{width:7rem}
+</style>
+</head>
+<body>
+<h1>Time-Series CSV Auditor</h1>
+<p>Find the holes in a timestamped CSV <strong>before</strong> they quietly distort a chart, a model, or a report. Exports fail silently: a logger stops for an hour, a retry writes the same timestamp twice, a sensor sticks on one value, a spike of <code>999</code> lands in a temperature column. Eyeballing a spreadsheet misses all of these.</p>
+<p class="note"><strong>Private by construction:</strong> this page runs entirely in your browser. There is no upload, no account, no analytics and no network call in the audit code — the file you pick or paste is read locally and never sent anywhere. You can verify that in the <a href="auditor.js">source</a>, or disconnect from the network after loading and it still works.</p>
+
+<h2>Audit a CSV</h2>
+<div class="row">
+  <input type="file" id="file" accept=".csv,.tsv,.txt">
+  <button class="alt" id="sample" type="button">Load a broken sample</button>
+</div>
+<textarea id="input" placeholder="…or paste CSV here, with a header row. Example:&#10;timestamp,temperature_c,sample_count&#10;2026-01-01T00:00:00Z,20.0,58"></textarea>
+<div class="row">
+  <label>Expected cadence (optional, e.g. <code>60s</code> <code>5m</code> <code>1h</code> <code>1d</code>) <input type="text" id="interval"></label>
+  <label>Time column (optional) <input type="text" id="timecol"></label>
+  <button id="run" type="button">Audit</button>
+  <button class="alt" id="dl" type="button" hidden>Download JSON report</button>
+</div>
+<div id="out" aria-live="polite"></div>
+
+<h2>What it checks</h2>
+<ul>
+<li>Unparseable timestamps, duplicate timestamps, rows out of order</li>
+<li>Gaps against the inferred or stated cadence, with approximate missing-slot counts and overall coverage</li>
+<li>Irregular spacing and off-grid timestamps (clock drift and mixed time zones show up here)</li>
+<li>Missing, non-numeric and non-finite values per column</li>
+<li>Robust outliers via median absolute deviation, so the outliers cannot hide themselves the way they do with mean/standard deviation</li>
+<li>Flatlines: runs of identical values from a stuck sensor or frozen feed</li>
+<li>Constant columns, negative count-like columns, inverted low/high (or min/max, lower/upper) pairs</li>
+</ul>
+<p>Input it understands: ISO-8601 with or without offset, <code>Z</code>, common slash and space-separated formats, and epoch seconds/milliseconds/microseconds. Comma, semicolon, tab or pipe delimiters are sniffed, quoted fields are handled, and the time column is inferred unless you name it.</p>
+
+<h2>Honest limits</h2>
+<p>It audits structure and plausibility, not truth: a complete, well-formed file can still contain wrong readings. Business-day calendars are not modelled, so weekday-only series should be read with that in mind. Outlier (robust z&nbsp;=&nbsp;8) and flatline (12 identical values) thresholds are defaults, not laws. Timestamps without an offset are read as UTC. Very large files are limited by your browser's memory. Results support your judgement; they do not certify data as correct, and the tool is provided as-is without warranty.</p>
+
+<h2>Availability</h2>
+<p>This is a free browser tool. <strong>Nothing is sold and no orders are taken on this page</strong> — there is no price, checkout or sign-up here. No feedback channel is open yet, and private or customer data should never be sent anywhere for this tool.</p>
+<p>Another free client-side tool: <a href="https://shiro-magi-agent.github.io/robots-txt-tester/">robots.txt Tester &amp; syntax checker</a>.</p>
+
+<h2 lang="ja">日本語の要約</h2>
+<p lang="ja">時刻つきCSVの欠け（ギャップ）・重複時刻・順序の乱れ・外れ値・固まった値（フラットライン）・欠損・カバレッジを、ブラウザの中だけで検査する無料ツールです。ファイルは外部へ送信されず、アカウントも不要です。このページでは販売も注文受付も行っていません。フィードバック窓口は現在開いていません。個人情報や顧客データは送らないでください。</p>
+
+<p><small>Disclosure: this tool and page were written with AI assistance. The browser edition was checked against example files: the broken example (277 rows, coverage 0.958333) produces the same 3 errors and 4 warnings, and the clean example (288 rows, coverage 1.0) produces none. The audit code is in <a href="auditor.js">auditor.js</a> next to this page.</small></p>
+
+<script src="auditor.js"></script>
+<script>
+let last=null;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+$("file").addEventListener("change",e=>{const f=e.target.files[0]; if(!f)return;
+  f.text().then(t=>{$("input").value=t; run();});});
+$("sample").addEventListener("click",()=>{
+  const lines=["timestamp,temperature_c,humidity_pct,sample_count"];
+  let t=Date.UTC(2026,0,1);
+  for(let i=0;i<60;i++){
+    if(i===30) t+=3600e3;                       // one-hour hole
+    let temp=(20+Math.sin(i/6)).toFixed(2), hum=(63-i*0.05).toFixed(1), n=58+(i%5);
+    if(i===10) temp="999";                       // spike
+    if(i>=40&&i<55) temp="21.50";                // stuck sensor
+    if(i===20) hum="";                           // missing
+    if(i===58) n=-3;                             // impossible count
+    lines.push(`${new Date(t).toISOString()},${temp},${hum},${n}`);
+    if(i===15) lines.push(lines[lines.length-1]); // duplicate timestamp
+    t+=300e3;
+  }
+  $("input").value=lines.join("\n"); run();
+});
+function parseInterval(s){s=s.trim().toLowerCase(); if(!s)return null;
+  const u={s:1,m:60,h:3600,d:86400,w:604800};
+  return u[s.slice(-1)]?parseFloat(s)*u[s.slice(-1)]:parseFloat(s);}
+function run(){
+  const out=$("out");
+  try{
+    const r=auditCSV($("input").value,{intervalSeconds:parseInterval($("interval").value)||null,
+      timeCol:$("timecol").value.trim()||null});
+    last=r; $("dl").hidden=false;
+    const issues=r.issues.length?r.issues.map(i=>`<tr><td class="${i.severity}">${esc(i.severity)}</td><td><code>${esc(i.kind)}</code></td><td>${esc(i.detail)}</td></tr>`).join("")
+      :'<tr><td colspan="3">No issues found.</td></tr>';
+    const gaps=r.gaps.length?`<h3>Gaps</h3><table><tr><th>After</th><th>Before</th><th>Length</th><th>Missing slots (approx)</th></tr>${
+      r.gaps.map(g=>`<tr><td>${esc(g.after)}</td><td>${esc(g.before)}</td><td>${g.seconds}s</td><td>${g.missing_slots_approx}</td></tr>`).join("")}</table>`:"";
+    out.innerHTML=`<h3>Result</h3><p>${r.rows} rows · time column <code>${esc(r.time_column)}</code> · cadence ${r.cadence_seconds}s · coverage ${r.coverage} · <strong>${r.errors} errors · ${r.warnings} warnings</strong>${r.range?`<br>${esc(r.range[0])} → ${esc(r.range[1])}`:""}</p>
+    <table><tr><th>Severity</th><th>Kind</th><th>Detail</th></tr>${issues}</table>${gaps}`;
+  }catch(e){ last=null; $("dl").hidden=true; out.innerHTML=`<p class="error">${esc(e.message)}</p>`; }
+}
+$("run").addEventListener("click",run);
+$("dl").addEventListener("click",()=>{ if(!last)return;
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(last,null,2)],{type:"application/json"}));
+  a.download="csv-audit-report.json"; a.click(); URL.revokeObjectURL(a.href);});
+</script>
+</body>
+</html>
